@@ -904,6 +904,44 @@ def test_remove_properties_already_removed_by_concurrent_commit(
     assert catalog.load_table(test_table_identifier).properties == {}
 
 
+def test_stale_update_spec_checks_partition_names_against_current_schema(
+    catalog: Catalog, test_table_identifier: Identifier
+) -> None:
+    namespace = Catalog.namespace_from(test_table_identifier)
+    catalog.create_namespace(namespace)
+    table = catalog.create_table(test_table_identifier, Schema(NestedField(1, "x", LongType(), required=False)))
+
+    with catalog.load_table(test_table_identifier).update_schema() as update:
+        update.add_column("xb", LongType())
+
+    with pytest.raises(ValueError, match="Cannot create partition with a name that exists in schema: xb"):
+        with table.update_spec() as update:
+            update.add_field("x", BucketTransform(4), "xb")
+
+    loaded = catalog.load_table(test_table_identifier)
+    assert loaded.schema().column_names == ["x", "xb"]
+    assert loaded.spec().is_unpartitioned()
+
+
+def test_stale_update_schema_checks_new_columns_against_current_partition_specs(
+    catalog: Catalog, test_table_identifier: Identifier
+) -> None:
+    namespace = Catalog.namespace_from(test_table_identifier)
+    catalog.create_namespace(namespace)
+    table = catalog.create_table(test_table_identifier, Schema(NestedField(1, "x", LongType(), required=False)))
+
+    with catalog.load_table(test_table_identifier).update_spec() as update:
+        update.add_field("x", BucketTransform(4), "xb")
+
+    with pytest.raises(ValueError, match="Cannot create partition with a name that exists in schema: xb"):
+        with table.update_schema() as update:
+            update.add_column("xb", LongType())
+
+    loaded = catalog.load_table(test_table_identifier)
+    assert loaded.schema().column_names == ["x"]
+    assert [field.name for field in loaded.spec().fields] == ["xb"]
+
+
 def test_remove_unset_properties_writes_no_new_metadata(
     catalog: Catalog, table_schema_simple: Schema, test_table_identifier: Identifier
 ) -> None:

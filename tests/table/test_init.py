@@ -2180,6 +2180,42 @@ def test_update_metadata_re_adding_existing_partition_spec_is_not_checked_again(
     assert update_table_metadata(table_v2.metadata, updates).current_schema_id == 2
 
 
+def test_update_metadata_allows_column_named_like_a_field_of_an_older_spec(table_v2: Table) -> None:
+    # The default spec is identity(x); a replacement drops x, adds another column named x and unpartitions the table
+    assert [field.name for field in table_v2.metadata.spec().fields] == ["x"]
+    new_schema = Schema(
+        NestedField(field_id=2, name="y", field_type=LongType(), required=True),
+        NestedField(field_id=3, name="z", field_type=LongType(), required=True),
+        NestedField(field_id=4, name="x", field_type=StringType(), required=False),
+        schema_id=2,
+    )
+    updates = (
+        AddSchemaUpdate(schema_=new_schema),
+        SetCurrentSchemaUpdate(schema_id=-1),
+        AddPartitionSpecUpdate(spec=PartitionSpec(spec_id=1)),
+        SetDefaultSpecUpdate(spec_id=-1),
+    )
+
+    new_metadata = update_table_metadata(table_v2.metadata, updates)
+    assert new_metadata.current_schema_id == 2
+    assert new_metadata.spec().is_unpartitioned()
+
+
+def test_update_metadata_rejects_column_named_like_a_field_of_the_default_spec(table_v2: Table) -> None:
+    # The default spec stays identity(x) on field 1, and the new schema names another column x
+    new_schema = Schema(
+        NestedField(field_id=1, name="x_old", field_type=LongType(), required=True),
+        NestedField(field_id=2, name="y", field_type=LongType(), required=True),
+        NestedField(field_id=3, name="z", field_type=LongType(), required=True),
+        NestedField(field_id=4, name="x", field_type=StringType(), required=False),
+        schema_id=2,
+    )
+    updates = (AddSchemaUpdate(schema_=new_schema), SetCurrentSchemaUpdate(schema_id=-1))
+
+    with pytest.raises(ValueError, match="Cannot create identity partition sourced from different field in schema: x"):
+        update_table_metadata(table_v2.metadata, updates)
+
+
 def test_update_metadata_re_adding_existing_sort_order_is_not_checked_again(table_v2: Table) -> None:
     # The existing sort order sorts by y and bucket(z), and z is dropped from the current schema before it is re-added
     existing_sort_order = table_v2.metadata.sort_order_by_id(3)

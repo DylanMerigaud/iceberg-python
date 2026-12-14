@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Generic, Literal, TypeVar, cas
 from pydantic import Field, field_validator, model_serializer, model_validator
 
 from pyiceberg.exceptions import CommitFailedException
-from pyiceberg.partitioning import PARTITION_FIELD_ID_START, PartitionSpec
+from pyiceberg.partitioning import PARTITION_FIELD_ID_START, PartitionSpec, validate_partition_name
 from pyiceberg.schema import Schema
 from pyiceberg.table.metadata import (
     INITIAL_ROW_ID,
@@ -807,6 +807,15 @@ def _(update: RemoveEncryptionKeyUpdate, base_metadata: TableMetadata, context: 
     return base_metadata.model_copy(update={"encryption_keys": encryption_keys})
 
 
+def _check_partition_names(spec: PartitionSpec, schema: Schema) -> None:
+    partition_names: set[str] = set()
+    for partition_field in spec.fields:
+        validate_partition_name(
+            partition_field.name, partition_field.transform, partition_field.source_id, schema, partition_names
+        )
+        partition_names.add(partition_field.name)
+
+
 def update_table_metadata(
     base_metadata: TableMetadata,
     updates: tuple[TableUpdate, ...],
@@ -844,6 +853,12 @@ def update_table_metadata(
 
     # Check correctness of partition spec, and sort order
     new_metadata.spec().check_compatible(new_metadata.schema())
+    if (
+        new_metadata.current_schema_id != base_metadata.current_schema_id
+        or new_metadata.default_spec_id != base_metadata.default_spec_id
+    ):
+        # The schema or the spec may have been built from older metadata, so check the names of the resulting pair
+        _check_partition_names(new_metadata.spec(), new_metadata.schema())
     new_metadata.sort_order().check_compatible(new_metadata.schema())
 
     if enforce_validation:
