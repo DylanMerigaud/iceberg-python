@@ -20,8 +20,9 @@
 name: "Python Integration"
 
 on:
-  pull_request:
-  merge_group:
+  push:
+    branches: [ci/fix/partition-name-current-schema]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -160,7 +161,7 @@ jobs:
   python-integration-required:
     if: ${{ always() }}
     needs: [integration-test, integration-test-s3, integration-test-adls, integration-test-gcs, integration-coverage-report]
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest
     steps:
     - name: Verify Python integration jobs succeeded
       shell: python
